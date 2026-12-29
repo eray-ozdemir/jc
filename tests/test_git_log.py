@@ -245,6 +245,36 @@ class MyTests(unittest.TestCase):
     with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-stat-leading-space.json'), 'r', encoding='utf-8') as f:
         git_log_stat_leading_space_json = json.loads(f.read())
 
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate.out'), 'r', encoding='utf-8') as f:
+        git_log_decorate = f.read()
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate.json'), 'r', encoding='utf-8') as f:
+        git_log_decorate_json = json.loads(f.read())
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate-full.out'), 'r', encoding='utf-8') as f:
+        git_log_decorate_full = f.read()
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate-full.json'), 'r', encoding='utf-8') as f:
+        git_log_decorate_full_json = json.loads(f.read())
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-oneline-decorate.out'), 'r', encoding='utf-8') as f:
+        git_log_oneline_decorate = f.read()
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-oneline-decorate.json'), 'r', encoding='utf-8') as f:
+        git_log_oneline_decorate_json = json.loads(f.read())
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-fuller-decorate-stat.out'), 'r', encoding='utf-8') as f:
+        git_log_fuller_decorate_stat = f.read()
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-fuller-decorate-stat.json'), 'r', encoding='utf-8') as f:
+        git_log_fuller_decorate_stat_json = json.loads(f.read())
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate-parents-source.out'), 'r', encoding='utf-8') as f:
+        git_log_decorate_parents_source = f.read()
+
+    with open(os.path.join(THIS_DIR, os.pardir, 'tests/fixtures/generic/git-log-decorate-parents-source.json'), 'r', encoding='utf-8') as f:
+        git_log_decorate_parents_source_json = json.loads(f.read())
+
     def test_git_log_nodata(self):
         """
         Test 'git_log' with no data
@@ -598,6 +628,82 @@ class MyTests(unittest.TestCase):
         Test 'git log --stat' with file names that start with spaces
         """
         self.assertEqual(jc.parsers.git_log.parse(self.git_log_stat_leading_space, quiet=True), self.git_log_stat_leading_space_json)
+
+    def test_git_log_decorate(self):
+        """
+        Test 'git log --decorate'
+        """
+        self.assertEqual(jc.parsers.git_log.parse(self.git_log_decorate, quiet=True), self.git_log_decorate_json)
+
+    def test_git_log_decorate_full(self):
+        """
+        Test 'git log --decorate=full'
+        """
+        self.assertEqual(jc.parsers.git_log.parse(self.git_log_decorate_full, quiet=True), self.git_log_decorate_full_json)
+
+    def test_git_log_oneline_decorate(self):
+        """
+        Test 'git log --oneline --decorate' (a subject in parentheses after the ref names is kept)
+        """
+        self.assertEqual(jc.parsers.git_log.parse(self.git_log_oneline_decorate, quiet=True), self.git_log_oneline_decorate_json)
+
+    def test_git_log_fuller_decorate_stat(self):
+        """
+        Test 'git log --format=fuller --decorate --stat'
+        """
+        self.assertEqual(jc.parsers.git_log.parse(self.git_log_fuller_decorate_stat, quiet=True), self.git_log_fuller_decorate_stat_json)
+
+    def test_git_log_decorate_parents_source(self):
+        """
+        Test 'git log --parents --source --all -m --decorate --stat' (only the hash and the ref names are kept)
+        """
+        self.assertEqual(jc.parsers.git_log.parse(self.git_log_decorate_parents_source, quiet=True), self.git_log_decorate_parents_source_json)
+
+    def test_git_log_oneline_refs(self):
+        """
+        Test the oneline formats with and without ref names after the hash
+        """
+        for line, commit, refs, message in (
+            # (line, commit, refs, message)
+            ('0fb3b48 (wip) add lib', '0fb3b48', None, '(wip) add lib'),
+            ('0fb3b48 (origin/feature, feature) (wip) add lib', '0fb3b48', 'origin/feature, feature', '(wip) add lib'),
+            ('0fb3b48 (feature) add lib', '0fb3b48', None, '(feature) add lib'),
+            ('72d4206 (HEAD -> main)', '72d4206', 'HEAD -> main', ''),
+            ('72d4206 (HEAD, tag: v1.1, main) Update README', '72d4206', 'HEAD, tag: v1.1, main', 'Update README'),
+            ('55e2ec0 (HEAD, v1.1, master) Rename two files', '55e2ec0', 'HEAD, v1.1, master', 'Rename two files'),
+            ('8a5ad5f72e68dc7a2206e62e79905f9c4117f996 (tag: refs/tags/v1.0, refs/tags/v0.9) Copy a file',
+             '8a5ad5f72e68dc7a2206e62e79905f9c4117f996', 'tag: refs/tags/v1.0, refs/tags/v0.9', 'Copy a file'),
+            ('2d9173a (from 9a1e43d) Merge branch \'feature\'', '2d9173a', None, '(from 9a1e43d) Merge branch \'feature\''),
+            ('a4bcc65 (see the notes, please) Update README', 'a4bcc65', None, '(see the notes, please) Update README')
+        ):
+            with self.subTest(line=line):
+                expected = {'commit': commit, 'message': message}
+                if refs:
+                    expected['refs'] = refs
+                self.assertEqual(jc.parsers.git_log.parse(line, quiet=True), [expected])
+
+    def test_git_log_commit_line(self):
+        """
+        Test 'commit' lines with more words after the hash
+        """
+        for line, commit, refs in (
+            # (commit line, commit, refs)
+            ('commit 55e2ec0edeb02fee27357c0c8919d263e1932615 (HEAD, v1.1, master)',
+             '55e2ec0edeb02fee27357c0c8919d263e1932615', 'HEAD, v1.1, master'),
+            ('commit 2d9173a183c27bde6d80fcb22dbe38abc7dc8d2e (from 9a1e43d87a3eef66168b8bbfcf524d9a590046cf)',
+             '2d9173a183c27bde6d80fcb22dbe38abc7dc8d2e', None),
+            ('commit 405b920d5347d17f1977533ebe0f57114ec19324 ed1a9ba1a4b58d9bf05ec7b359fcefb7b5abdbcf',
+             '405b920d5347d17f1977533ebe0f57114ec19324', None),
+            ('commit ba915d1bb4205e80297f35aee2da7a97191f4503\trefs/notes/commits',
+             'ba915d1bb4205e80297f35aee2da7a97191f4503', None),
+            ('commit < 55e2ec0edeb02fee27357c0c8919d263e1932615',
+             '< 55e2ec0edeb02fee27357c0c8919d263e1932615', None)
+        ):
+            with self.subTest(line=line):
+                expected = {'commit': commit, 'author': 'Jane Doe', 'author_email': 'jane@example.com'}
+                if refs:
+                    expected['refs'] = refs
+                self.assertEqual(jc.parsers.git_log.parse(line + '\nAuthor: Jane Doe <jane@example.com>\n', quiet=True), [expected])
 
     def test_git_log_date_formats(self):
         """

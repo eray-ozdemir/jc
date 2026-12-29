@@ -43,6 +43,7 @@ Schema:
     [
       {
         "commit":               string,
+        "refs":                 string,         # [8]
         "author":               string/null,
         "author_email":         string/null,
         "date":                 string,
@@ -91,6 +92,11 @@ Schema:
         shown in `Notes (<ref>):`
     [7] with `--stat`, a name that starts with three or more spaces or
         ends with spaces is not shown exactly
+    [8] ref names of the commit as shown with `--decorate` (e.g.
+        "HEAD -> main, tag: v1.1"). Only available if git printed them.
+        With the `oneline` formats a subject that starts with a ref list
+        in parentheses is read as one and a single branch name without
+        `/` (e.g. "(feature)") stays in "message"
 
 Examples:
 
@@ -252,10 +258,14 @@ changes_pattern = re.compile(r'^\s*(?P<files>\d+) files? changed(?:, (?P<inserti
 numstat_pattern = re.compile(r'^(?P<insertions>\d+|-)\t(?P<deletions>\d+|-)\t(?P<name>.+)$')
 patch_start_pattern = re.compile(r'^diff --(?:git|cc|combined) ')
 notes_header_pattern = re.compile(r'Notes(?: \((?P<ref>.+)\))?:')
+hex_word_pattern = re.compile(r'[0-9a-f]+')
+commit_line_pattern = re.compile(r'(?P<commit>[0-9a-f]+)(?: [0-9a-f]+)*(?: \(from [0-9a-f]+\))?(?:\t\S+)?(?: \((?P<refs>.+)\))?')
+oneline_refs_pattern = re.compile(r'\((?P<refs>[^)]+)\)(?: (?P<message>.*))?')
+ref_item_pattern = re.compile(r'(?:HEAD -> |tag: )?\S+')
 
 class info():
     """Provides parser metadata (version, author, etc.)"""
-    version = '1.10'
+    version = '1.11'
     description = '`git log` command parser'
     author = 'Kelly Brazil'
     author_email = 'kellyjonbrazil@gmail.com'
@@ -347,6 +357,62 @@ def _parse_name_email(line):
     return name, email
 
 
+def _commit_line(text: str) -> Dict:
+    # git can print more after the hash of a `commit ` line, in this order:
+    # parent or child hashes (--parents, --children), ` (from <hash>)` (-m),
+    # a tab and a ref name (--source) and the ref names of the commit in
+    # parentheses (--decorate). Only the hash and the ref names are kept.
+    # A line with a mark before the hash (--left-right, --boundary) is kept
+    # as it is.
+    text = text.rstrip()
+    match = commit_line_pattern.fullmatch(text)
+
+    if match:
+        output_line = {'commit': match['commit']}
+        if match['refs']:
+            output_line['refs'] = match['refs']
+        return output_line
+
+    first_word = text.split(maxsplit=1)[0]
+    if hex_word_pattern.fullmatch(first_word):
+        return {'commit': first_word}
+
+    return {'commit': text}
+
+
+def _is_ref_list(refs: str) -> bool:
+    # the items of a --decorate list are separated by `, ` and are a ref
+    # name, `HEAD`, `HEAD -> <ref>` or `tag: <ref>`. A ref name has no
+    # spaces. A list with one plain word could also be the start of a
+    # subject, so one item has to be HEAD, a tag or a name with `/`.
+    items = refs.split(', ')
+
+    for item in items:
+        if not ref_item_pattern.fullmatch(item):
+            return False
+
+    for item in items:
+        if item == 'HEAD' or item.startswith(('HEAD -> ', 'tag: ')) or '/' in item:
+            return True
+
+    return False
+
+
+def _oneline_commit(line_list: List[str]) -> Dict:
+    # with --decorate the oneline formats print the ref names in parentheses
+    # between the hash and the subject. The subject of a commit can be empty.
+    output_line = {'commit': line_list[0]}
+    message = line_list[1] if len(line_list) > 1 else ''
+    match = oneline_refs_pattern.fullmatch(message)
+
+    if match and _is_ref_list(match['refs']):
+        output_line['refs'] = match['refs']
+        message = match['message'] or ''
+
+    output_line['message'] = message
+    return output_line
+
+
 def _notes_header(line: str) -> Optional[Dict]:
     # git prints notes after the commit message with a header at column 0:
     # `Notes:` for the default notes ref and `Notes (<ref>):` for any other
@@ -420,11 +486,7 @@ def parse(
                     numstat_found = False
                     patch_lines = []
                     notes = []
-                # the subject of a commit can be empty
-                output_line = {
-                    'commit': line_list[0],
-                    'message': line_list[1] if len(line_list) > 1 else ''
-                }
+                output_line = _oneline_commit(line_list)
                 continue
 
             # all other styles
@@ -453,7 +515,7 @@ def parse(
                     numstat_found = False
                     patch_lines = []
                     notes = []
-                output_line['commit'] = line_list[1]
+                output_line.update(_commit_line(line_list[1]))
                 continue
 
             if line.startswith('Merge: '):

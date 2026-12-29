@@ -44,6 +44,7 @@ Schema:
 
     {
       "commit":               string,
+      "refs":                 string,        # [8]
       "author":               string/null,
       "author_email":         string/null,
       "date":                 string,
@@ -98,6 +99,11 @@ Schema:
         shown in `Notes (<ref>):`
     [7] with `--stat`, a name that starts with three or more spaces or
         ends with spaces is not shown exactly
+    [8] ref names of the commit as shown with `--decorate` (e.g.
+        "HEAD -> main, tag: v1.1"). Only available if git printed them.
+        With the `oneline` formats a subject that starts with a ref list
+        in parentheses is read as one and a single branch name without
+        `/` (e.g. "(feature)") stays in "message"
 
 Examples:
 
@@ -110,7 +116,8 @@ import re
 from typing import List, Dict, Any, Iterable, Union
 import jc.utils
 from jc.parsers.git_log import (
-    _is_short_oneline, _parse_name_email, _notes_header, _notes_output
+    _is_short_oneline, _parse_name_email, _notes_header, _notes_output,
+    _commit_line, _oneline_commit
 )
 from jc.streaming import (
     add_jc_meta, streaming_input_type_check, streaming_line_input_type_check, raise_or_yield
@@ -126,7 +133,7 @@ patch_start_pattern = re.compile(r'^diff --(?:git|cc|combined) ')
 
 class info():
     """Provides parser metadata (version, author, etc.)"""
-    version = '1.10'
+    version = '1.11'
     description = '`git log` command streaming parser'
     author = 'Kelly Brazil'
     author_email = 'kellyjonbrazil@gmail.com'
@@ -272,11 +279,7 @@ def parse(
                         yield _finish_record(*finished, use_message=False, raw=raw)
                     except Exception as e:
                         yield raise_or_yield(ignore_exceptions, e, line)
-                # the subject of a commit can be empty
-                output_line = {
-                    'commit': line_list[0],
-                    'message': line_list[1] if len(line_list) > 1 else ''
-                }
+                output_line = _oneline_commit(line_list)
                 continue
 
             # all other styles
@@ -298,7 +301,7 @@ def parse(
                         yield _finish_record(*finished, use_message=True, raw=raw)
                     except Exception as e:
                         yield raise_or_yield(ignore_exceptions, e, line)
-                output_line['commit'] = line_list[1]
+                output_line.update(_commit_line(line_list[1]))
                 continue
 
             if line.startswith('Merge: '):
